@@ -3357,7 +3357,9 @@ class SessionLogEntry:
     __slots__ = ('type', 'role', 'tool_name', 'tool_input', 'content_text',
                  'thinking', 'timestamp', 'session_id', 'slug', 'model',
                  'file_path', 'uuid', 'line_num', 'raw_size',
-                 'write_content')
+                 'write_content',
+                 'backup_sha', 'backup_version', 'backup_filename',
+                 'backup_full_path', 'backup_exists', 'content_sha256')
 
     def __init__(self):
         self.type: str = ''           # 'assistant', 'user', 'file-history-snapshot'
@@ -3375,6 +3377,13 @@ class SessionLogEntry:
         self.line_num: int = 0        # JSONL 行号
         self.raw_size: int = 0        # 原始 JSON 字节大小
         self.write_content: str = ''  # Write/Edit/NotebookEdit 的完整文件内容
+        # file-history 备份信息 (由 _enrich_backup_info 填充)
+        self.backup_sha: str = ''     # file-history 中的 SHA 前缀 (来自 backupFileName)
+        self.backup_version: int = 0  # 版本号 (来自 file-history snapshot)
+        self.backup_filename: str = ''  # 完整备份文件名 (如 a1b2c3d4@v1)
+        self.backup_full_path: str = ''  # 备份文件物理路径
+        self.backup_exists: bool = False  # 备份文件是否存在
+        self.content_sha256: str = ''  # write_content 的 SHA256 (本地计算)
 
 
 class SessionLogSearcher:
@@ -3815,7 +3824,162 @@ class SessionLogSearcher:
                 break
 
         self.stats['scan_time_seconds'] = round(time.time() - start, 3)
+
+        # 为 Write/Edit/NotebookEdit 条目填充 file-history 备份信息
+        self._enrich_backup_info(results, files)
+
         return results
+
+    def _enrich_backup_info(self, results: List[SessionLogEntry],
+                            scanned_files: List[str]) -> None:
+        """为 Write/Edit/NotebookEdit 结果条目关联 file-history 备份信息。
+
+        策略:
+        1. 从已扫描的 JSONL 文件中提取 file-history-snapshot 条目
+        2. 构建索引: (session_id, file_path_normalized) -> [FileHistoryEntry]
+        3. 对每个 Write/Edit 结果，查找最接近时间戳的 snapshot
+        4. 填充 backup_sha, backup_version, backup_filename, backup_full_path
+        5. 本地计算 write_content 的 SHA256
+        """
+        import hashlib
+
+        # 只处理有文件路径的 Write/Edit/NotebookEdit
+        write_entries = [e for e in results
+                         if e.tool_name in ('Write', 'Edit', 'NotebookEdit')
+                         and e.file_path]
+        if not write_entries:
+            return
+
+        # file-history 根目录
+        claude_home = os.environ.get('CLAUDE_CONFIG_DIR',
+                                     os.path.expanduser('~/.claude'))
+        fh_root = os.path.join(claude_home, 'file-history')
+
+        # 从 JSONL 文件提取 file-history-snapshot 索引
+        # 结构: snapshot_index[(session_id, normalized_path)] = [(timestamp, backup_info), ...]
+        snapshot_index: Dict[tuple, list] = {}
+
+        # 收集需要的 session_id 集合（避免扫描无关文件）
+        needed_sessions = {e.session_id for e in write_entries if e.session_id}
+
+        for fpath in scanned_files:
+            try:
+                with open(fpath, 'r', encoding='utf-8-sig', errors='replace') as f:
+                    content = f.read()
+            except OSError:
+                continue
+
+            if 'file-history-snapshot' not in content:
+                continue
+
+            # 提取 session_id
+            fname = os.path.basename(fpath)
+            stem = fname.rsplit('.', 1)[0]
+            if len(stem) == 36 and stem.count('-') == 4:
+                sid = stem
+            else:
+                parent = os.path.basename(os.path.dirname(fpath))
+                sid = parent if len(parent) == 36 and parent.count('-') == 4 else ''
+
+            if sid and needed_sessions and sid not in needed_sessions:
+                continue
+
+            for raw_line in content.split('\n'):
+                if 'file-history-snapshot' not in raw_line:
+                    continue
+                try:
+                    obj = json.loads(raw_line)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+                if obj.get('type') != 'file-history-snapshot':
+                    continue
+
+                snapshot = obj.get('snapshot', {})
+                if not isinstance(snapshot, dict):
+                    continue
+
+                snap_ts = snapshot.get('timestamp', '') or ''
+                tracked = snapshot.get('trackedFileBackups', {})
+                if not isinstance(tracked, dict):
+                    continue
+
+                for rel_path, binfo in tracked.items():
+                    if not isinstance(binfo, dict):
+                        continue
+                    bfn = binfo.get('backupFileName')
+                    if bfn is None:
+                        continue  # 文件被删除的快照
+
+                    key = (sid, self._normalize_path(rel_path))
+                    bt = binfo.get('backupTime', snap_ts) or snap_ts
+                    ver = binfo.get('version', 0) or 0
+
+                    if key not in snapshot_index:
+                        snapshot_index[key] = []
+                    snapshot_index[key].append({
+                        'timestamp': bt,
+                        'backup_filename': str(bfn),
+                        'version': ver,
+                        'session_id': sid,
+                    })
+
+        # 每个路径的快照按时间排序
+        for key in snapshot_index:
+            snapshot_index[key].sort(key=lambda x: x.get('timestamp', ''))
+
+        # 匹配 Write/Edit 条目到 snapshot
+        for entry in write_entries:
+            # 计算 write_content 的 SHA256
+            if entry.write_content:
+                sha = hashlib.sha256(entry.write_content.encode('utf-8', errors='replace')).hexdigest()
+                entry.content_sha256 = sha
+
+            # 查找 snapshot
+            key = (entry.session_id, self._normalize_path(entry.file_path))
+            candidates = snapshot_index.get(key)
+            if not candidates:
+                # 尝试不带 session_id 的匹配（跨会话）
+                norm_fp = self._normalize_path(entry.file_path)
+                for k, v in snapshot_index.items():
+                    if k[1] == norm_fp:
+                        candidates = v
+                        break
+
+            if not candidates:
+                continue
+
+            # 找最接近 entry.timestamp 的 snapshot (取其后最近的)
+            best = None
+            entry_ts = entry.timestamp or ''
+            for snap in candidates:
+                snap_ts = snap.get('timestamp', '')
+                # snapshot 在 Write 之后记录，取 >= entry_ts 的最近一个
+                if snap_ts >= entry_ts:
+                    best = snap
+                    break
+            # 如果没有找到之后的，取最后一个
+            if best is None and candidates:
+                best = candidates[-1]
+
+            if best:
+                entry.backup_filename = best['backup_filename']
+                entry.backup_version = best['version']
+                # 解析 SHA 前缀 (格式: hash@vN)
+                if '@' in entry.backup_filename:
+                    entry.backup_sha = entry.backup_filename.split('@')[0]
+                sid = best.get('session_id', entry.session_id)
+                entry.backup_full_path = os.path.join(
+                    fh_root, sid, entry.backup_filename)
+                entry.backup_exists = os.path.isfile(entry.backup_full_path)
+
+    @staticmethod
+    def _normalize_path(path: str) -> str:
+        """标准化文件路径用于匹配（统一分隔符，去掉盘符前缀的大小写差异）"""
+        p = path.replace('\\', '/').rstrip('/')
+        # Windows 盘符统一小写
+        if len(p) >= 2 and p[1] == ':':
+            p = p[0].lower() + p[1:]
+        return p
 
     @staticmethod
     def _relative_time(ts_str: str) -> str:
@@ -3891,13 +4055,23 @@ class SessionLogSearcher:
             else:
                 tag = e.role or e.type
             slug_tag = f" [{e.slug or '(unknown)'}]"
-            model_tag = f" ({e.model})" if e.model and verbose else ''
+            model_tag = f" ({e.model})" if e.model else ''
 
             lines.append(f"  [{idx}] {tag}{model_tag}  {ts_short}{rel_tag}{slug_tag}")
 
-            # 文件路径
+            # 文件路径 + 备份信息
             if e.file_path:
                 lines.append(f"       文件: {e.file_path}")
+
+            # file-history 备份信息 (Write/Edit/NotebookEdit)
+            if e.backup_filename:
+                exists_tag = '存在' if e.backup_exists else '缺失'
+                lines.append(f"       备份: {e.backup_filename}  "
+                             f"v{e.backup_version}  [{exists_tag}]")
+                if e.backup_full_path:
+                    lines.append(f"       路径: {e.backup_full_path}")
+            if e.content_sha256:
+                lines.append(f"       SHA256: {e.content_sha256[:16]}...")
 
             # 工具输入
             if e.tool_input:
@@ -3967,6 +4141,16 @@ class SessionLogSearcher:
                 'model': e.model or None,
                 'line_num': e.line_num,
             }
+            # file-history 备份信息
+            if e.backup_filename or e.content_sha256:
+                d['backup'] = {
+                    'filename': e.backup_filename or None,
+                    'sha_prefix': e.backup_sha or None,
+                    'version': e.backup_version if e.backup_version else None,
+                    'full_path': e.backup_full_path or None,
+                    'exists': e.backup_exists,
+                    'content_sha256': e.content_sha256 or None,
+                }
             data.append(d)
 
         output = {
