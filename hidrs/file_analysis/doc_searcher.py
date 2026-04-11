@@ -312,7 +312,7 @@ class TextDetector:
                     try:
                         sample.decode(enc)
                         return True, enc
-                    except (UnicodeDecodeError, LookupError):
+                    except (UnicodeError, LookupError):
                         pass
 
             # 回退逐一尝试
@@ -320,7 +320,7 @@ class TextDetector:
                 try:
                     sample.decode(enc)
                     return True, enc
-                except (UnicodeDecodeError, LookupError):
+                except (UnicodeError, LookupError):
                     continue
 
             return False, None
@@ -349,7 +349,7 @@ class TextDetector:
                 printable = sum(1 for c in text if c.isprintable() or c in '\n\r\t')
                 if len(text) > 0 and printable / len(text) > 0.8:
                     return enc
-            except (UnicodeDecodeError, LookupError):
+            except (UnicodeError, LookupError):
                 continue
         return None
 
@@ -363,12 +363,12 @@ class TextDetector:
                 raw = f.read(min(file_size, max_bytes))
             try:
                 return raw.decode(encoding)
-            except (UnicodeDecodeError, LookupError):
+            except (UnicodeError, LookupError):
                 pass
             for enc in FALLBACK_ENCODINGS:
                 try:
                     return raw.decode(enc)
-                except (UnicodeDecodeError, LookupError):
+                except (UnicodeError, LookupError):
                     continue
             return raw.decode('utf-8', errors='replace')
         except (OSError, PermissionError):
@@ -396,7 +396,7 @@ class TextDetector:
                                 return
                             yield line_num, line.rstrip('\n\r')
                     return  # 成功读完
-                except (UnicodeDecodeError, LookupError):
+                except (UnicodeError, LookupError):
                     continue
             # 最后用 replace 模式兜底
             with open(file_path, 'r', encoding='utf-8', errors='replace',
@@ -1529,9 +1529,7 @@ class DocSearcher:
         # 可能是后端兼容性问题，尝试下一个后端
         if self._rg.available and not prefer_grep:
             results = self._search_with_rg()
-            if results:
-                pass  # rg 成功
-            elif self._grep.available:
+            if not results and self._grep.available:
                 logger.debug("rg 返回 0 结果，降级到 grep")
                 results = self._search_with_grep()
         elif self._grep.available:
@@ -2378,7 +2376,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp7.add_argument('--no-subagents', action='store_true',
                      help='跳过 subagents/ 子代理文件')
     sp7.add_argument('--full-content', action='store_true',
-                     help='显示 Write/Edit/NotebookEdit 的完整写入内容')
+                     help='显示所有工具的完整输入/输出内容（不截断命令、参数、写入内容等）')
     sp7.add_argument('-v', '--verbose', action='store_true', help='显示完整内容')
     sp7.add_argument('--json', action='store_true', help='JSON 格式输出')
 
@@ -2589,15 +2587,16 @@ def _cmd_search(args) -> int:
 
         # 屏幕上只保留 JSONL 的摘要（截断匹配列表，只留前几条）
         _JSONL_SCREEN_PREVIEW = 5
-        for r in jsonl_results:
-            original_count = r.match_count
-            if original_count > _JSONL_SCREEN_PREVIEW:
-                r.matches = r.matches[:_JSONL_SCREEN_PREVIEW]
-                r.matches.append({
-                    'line': 0,
-                    'content': f'... 还有 {original_count - _JSONL_SCREEN_PREVIEW} 条匹配，'
-                               f'详见: {dump_file}',
-                })
+        if not args.verbose:
+            for r in jsonl_results:
+                original_count = r.match_count
+                if original_count > _JSONL_SCREEN_PREVIEW:
+                    r.matches = r.matches[:_JSONL_SCREEN_PREVIEW]
+                    r.matches.append({
+                        'line': 0,
+                        'content': f'... 还有 {original_count - _JSONL_SCREEN_PREVIEW} 条匹配，'
+                                   f'详见: {dump_file}',
+                    })
 
     summary = searcher.get_summary()
     fmt = _resolve_format(args)
@@ -3646,24 +3645,28 @@ class SessionLogSearcher:
                     if fp:
                         parts.append(fp)
                     if cmd:
-                        parts.append(cmd[:200])
+                        parts.append(cmd if self.full_content else cmd[:200])
                     if pattern:
                         parts.append(f'pattern="{pattern}"')
                     if description:
                         tag = f'[{subagent}] ' if subagent else ''
                         parts.append(f'{tag}{description}')
                     if prompt and not description:
-                        parts.append(prompt[:200])
+                        parts.append(prompt if self.full_content else prompt[:200])
                     if todos and isinstance(todos, list):
+                        limit = len(todos) if self.full_content else 5
                         todo_summary = '; '.join(
-                            str(t.get('content', ''))[:40]
-                            for t in todos[:5] if isinstance(t, dict)
+                            str(t.get('content', '')) if self.full_content else str(t.get('content', ''))[:40]
+                            for t in todos[:limit] if isinstance(t, dict)
                         )
                         if todo_summary:
                             parts.append(todo_summary)
                     if content and not fp:
-                        parts.append(content[:100])
-                    entry.tool_input = ' | '.join(parts) if parts else json.dumps(inp, ensure_ascii=False)[:200]
+                        parts.append(content if self.full_content else content[:100])
+                    fallback = json.dumps(inp, ensure_ascii=False)
+                    if not self.full_content:
+                        fallback = fallback[:200]
+                    entry.tool_input = ' | '.join(parts) if parts else fallback
 
                     # 保存 Write/Edit/NotebookEdit 的写入内容
                     # --full-content 时保存完整内容，否则保存摘要（前3行）
@@ -4076,14 +4079,14 @@ class SessionLogSearcher:
             # 工具输入
             if e.tool_input:
                 inp_display = e.tool_input
-                if not verbose and len(inp_display) > 120:
+                if not verbose and not self.full_content and len(inp_display) > 120:
                     inp_display = inp_display[:120] + '...'
                 lines.append(f"       输入: {inp_display}")
 
             # 内容
             if e.content_text:
                 content = e.content_text
-                if not verbose:
+                if not verbose and not self.full_content:
                     # 截断长内容
                     content_lines = content.split('\n')
                     if len(content_lines) > 5:
@@ -4114,7 +4117,7 @@ class SessionLogSearcher:
                     show_it = True  # 关键词命中了 thinking，自动显示
                 if show_it:
                     thinking = e.thinking
-                    if not verbose and len(thinking) > 200:
+                    if not verbose and not self.full_content and len(thinking) > 200:
                         thinking = thinking[:200] + '...'
                     lines.append(f"       [思考] {thinking}")
 
