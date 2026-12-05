@@ -5,3 +5,8 @@ __pycache__/
 .venv/
 venv/
 *.log
+
+# 运行时状态（由 app.py 生成，不提交）
+events.json
+system_logs.json
+static/uploads/
