@@ -1,172 +1,245 @@
 {
-  "server": {
-    "host": "0.0.0.0",
-    "port": 38080,
-    "debug": false
+  "center_screen": {
+    "refresh_interval": 5,
+    "show_gpu": true,
+    "terminal_command": "claude"
   },
   "hidrs": {
-    "endpoint": "http://localhost:5000",
     "auto_detect": true,
-    "check_interval": 30
+    "check_interval": 30,
+    "endpoint": "http://localhost:5000"
   },
   "left_screen": {
+    "cctv": {
+      "cameras": [
+        {
+          "enabled": true,
+          "name": "NYC Times Square",
+          "url": "https://www.youtube.com/embed/KHy_n-EMWY8?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Tokyo Shibuya",
+          "url": "https://www.youtube.com/embed/gFRtAAmiFbE?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Namib Desert",
+          "url": "https://www.youtube.com/embed/ydYDqZQpim8?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Lofi Radio",
+          "url": "https://www.youtube.com/embed/rFZHOHl-L8A?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Levi Ski Resort",
+          "url": "https://www.youtube.com/embed/LwihxyJ4V20?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Jackson Hole",
+          "url": "https://www.youtube.com/embed/ykBTJHb8NM8?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Dania Beach",
+          "url": "https://www.youtube.com/embed/o1eTLR7Degs?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Abbey Road London",
+          "url": "https://www.youtube.com/embed/zMCea32gpmg?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "International Space Station",
+          "url": "https://www.youtube.com/embed/4QJEibrt9B8?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "TVBS",
+          "url": "https://www.youtube.com/embed/m_dhMSvUCIc?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "EBC",
+          "url": "https://www.youtube.com/embed/V1p33hqPrUk?autoplay=1&mute=1&controls=0"
+        },
+        {
+          "enabled": true,
+          "name": "Burning Fireplace",
+          "url": "https://www.youtube.com/embed/UgHKb_7884o?autoplay=1&mute=1&controls=0"
+        }
+      ],
+      "grid": "3x3"
+    },
     "default_tab": "cctv",
     "tabs": [
       {
-        "id": "cctv",
-        "name": "CCTV",
+        "builtIn": true,
+        "category": "monitor",
         "icon": "📹",
-        "url": "/widget/cctv",
-        "category": "monitor",
+        "id": "cctv",
         "loadStrategy": "background",
-        "builtIn": true
+        "name": "CCTV",
+        "url": "/widget/cctv"
       },
       {
-        "id": "map",
-        "name": "卫星",
+        "builtIn": true,
+        "category": "monitor",
         "icon": "🛰️",
-        "url": "/widget/map",
-        "category": "monitor",
+        "id": "map",
         "loadStrategy": "background",
-        "builtIn": true
+        "name": "卫星",
+        "url": "/widget/map"
       },
       {
-        "id": "flights",
-        "name": "航班",
+        "builtIn": true,
+        "category": "monitor",
         "icon": "✈️",
-        "url": "https://globe.adsbexchange.com/",
-        "category": "monitor",
+        "id": "flights",
         "loadStrategy": "background",
-        "builtIn": true
+        "name": "航班",
+        "url": "https://globe.adsbexchange.com/"
       },
       {
-        "id": "marine",
-        "name": "船舶",
+        "builtIn": true,
+        "category": "monitor",
         "icon": "🚢",
-        "url": "/widget/marine",
-        "category": "monitor",
+        "id": "marine",
         "loadStrategy": "smart",
-        "builtIn": true
+        "name": "船舶",
+        "url": "/widget/marine"
       },
       {
-        "id": "cyberattack",
-        "name": "攻击",
-        "icon": "🔥",
-        "url": "https://cybermap.kaspersky.com/",
+        "builtIn": true,
         "category": "monitor",
+        "icon": "🔥",
+        "id": "cyberattack",
         "loadStrategy": "background",
-        "builtIn": true
+        "name": "攻击",
+        "url": "https://cybermap.kaspersky.com/cn/widget/dynamic/dark"
       }
-    ],
-    "cctv": {
-      "grid": "3x3",
-      "cameras": [
-        {"name": "NYC Times Square", "url": "https://www.youtube.com/embed/1EiC9bvVGnk?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Tokyo Shibuya", "url": "https://www.youtube.com/embed/gFRtAAmiFbE?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Namib Desert", "url": "https://www.youtube.com/embed/ydYDqZQpim8?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Lofi Radio", "url": "https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Venice Italy", "url": "https://www.youtube.com/embed/vPwD4UxBBSk?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Jackson Hole", "url": "https://www.youtube.com/embed/psfFJR3vZ78?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Miami Beach", "url": "https://www.youtube.com/embed/vnSSsNBwDXA?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "Abbey Road London", "url": "https://www.youtube.com/embed/dqBs2x_qb5M?autoplay=1&mute=1&controls=0", "enabled": true},
-        {"name": "International Space Station", "url": "https://www.youtube.com/embed/P9C25Un7xaM?autoplay=1&mute=1&controls=0", "enabled": true}
-      ]
-    }
-  },
-  "center_screen": {
-    "terminal_command": "claude",
-    "refresh_interval": 5,
-    "show_gpu": true
-  },
-  "terminal": {
-    "enabled": true,
-    "shell": "",
-    "cwd": "",
-    "allow_remote": false,
-    "allowed_origins": []
+    ]
   },
   "right_screen": {
-    "social": {
-      "url": "https://x.com/home",
-      "api_key": "",
-      "use_embed": false,
-      "twitter_accounts": ["elonmusk", "POTUS", "BBCBreaking", "Reuters"],
-      "bluesky_account": "bsky.app",
-      "facebook_page": "https://www.facebook.com/CNN"
+    "alerts": {
+      "auto_scroll": true,
+      "max_items": 50,
+      "sound_enabled": false
     },
     "news": {
-      "refresh_interval": 60,
-      "max_items": 20,
       "feeds": [
         {
+          "enabled": true,
           "name": "BBC World",
-          "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
-          "enabled": true
+          "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
         },
         {
+          "enabled": true,
           "name": "CNN",
-          "url": "https://rss.cnn.com/rss/edition.rss",
-          "enabled": true
+          "url": "https://rss.cnn.com/rss/edition.rss"
         },
         {
+          "enabled": true,
           "name": "NYT 纽约时报",
-          "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
-          "enabled": true
+          "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
         },
         {
+          "enabled": true,
           "name": "中新网",
-          "url": "https://www.chinanews.com.cn/rss/world.xml",
-          "enabled": true
+          "url": "https://www.chinanews.com.cn/rss/world.xml"
         },
         {
+          "enabled": true,
           "name": "CNA 中央社",
-          "url": "https://www.cna.com.tw/rss/aall.xml",
-          "enabled": true
+          "url": "https://www.cna.com.tw/rss/aall.xml"
         },
         {
+          "enabled": true,
           "name": "Reuters",
-          "url": "https://news.google.com/rss/search?q=when:24h+allinurl:reuters.com&hl=en-US&gl=US&ceid=US:en",
-          "enabled": true
+          "url": "https://news.google.com/rss/search?q=when:24h+allinurl:reuters.com&hl=en-US&gl=US&ceid=US:en"
         },
         {
+          "enabled": true,
           "name": "NHK World",
-          "url": "https://www3.nhk.or.jp/rss/news/cat0.xml",
-          "enabled": true
+          "url": "https://www3.nhk.or.jp/rss/news/cat0.xml"
         },
         {
+          "enabled": true,
           "name": "Sputnik 卫星通讯社",
-          "url": "https://sputnikglobe.com/export/rss2/archive/index.xml",
-          "enabled": true
+          "url": "https://sputnikglobe.com/export/rss2/archive/index.xml"
         }
       ],
-      "highlight_keywords": ["breaking", "urgent", "alert", "warning", "震", "地震", "台风", "战争"]
+      "highlight_keywords": [
+        "breaking",
+        "urgent",
+        "alert",
+        "warning",
+        "震",
+        "地震",
+        "台风",
+        "战争"
+      ],
+      "max_items": 20,
+      "refresh_interval": 60
+    },
+    "social": {
+      "api_key": "",
+      "bluesky_account": "bsky.app",
+      "facebook_page": "https://www.facebook.com/CNN",
+      "twitter_accounts": [
+        "elonmusk",
+        "POTUS",
+        "BBCBreaking",
+        "Reuters"
+      ],
+      "url": "https://x.com/home",
+      "use_embed": false
     },
     "stocks": {
       "provider": "tradingview",
-      "theme": "dark",
-      "symbols": ["FOREXCOM:SPXUSD", "AAPL", "GOOGL", "NVDA", "BTCUSD", "ETHUSD", "FX_IDC:USDCNY"],
-      "show_ticker": true
-    },
-    "alerts": {
-      "max_items": 50,
-      "auto_scroll": true,
-      "sound_enabled": false
+      "show_ticker": true,
+      "symbols": [
+        "FOREXCOM:SPXUSD",
+        "AAPL",
+        "GOOGL",
+        "NVDA",
+        "BTCUSD",
+        "ETHUSD",
+        "FX_IDC:USDCNY"
+      ],
+      "theme": "dark"
     }
+  },
+  "server": {
+    "debug": false,
+    "host": "0.0.0.0",
+    "port": 38080
+  },
+  "terminal": {
+    "allow_remote": false,
+    "allowed_origins": [],
+    "cwd": "",
+    "enabled": true,
+    "shell": ""
+  },
+  "theme": {
+    "background_color": "#0a0e17",
+    "background_image": "",
+    "background_opacity": 0.15,
+    "name": "midnight",
+    "panel_color": "#111827",
+    "primary_color": "#00f0ff",
+    "secondary_color": "#ff00ff",
+    "terminal_bg_color": "#0d1117",
+    "terminal_color": "#4ade80",
+    "text_color": "#e5e7eb"
   },
   "weather": {
     "city": "Taipei",
     "enabled": true
-  },
-  "theme": {
-    "name": "cyberpunk",
-    "primary_color": "#00f0ff",
-    "secondary_color": "#ff00ff",
-    "background_color": "#0a0e17",
-    "panel_color": "#111827",
-    "text_color": "#e5e7eb",
-    "terminal_color": "#4ade80",
-    "terminal_bg_color": "#0d1117",
-    "background_image": "",
-    "background_opacity": 0.15
   }
 }
