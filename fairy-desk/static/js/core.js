@@ -299,7 +299,25 @@ function switchTab(tabId) {
   // 更新底部信息
   const sourceInfo = document.getElementById('source-info');
   if (sourceInfo) {
-    sourceInfo.textContent = `${tab.icon} ${tab.name} - ${new URL(tab.url).hostname}`;
+    sourceInfo.textContent = `${tab.icon} ${tab.name} - ${describeTabSource(tab.url)}`;
+  }
+}
+
+/**
+ * 描述 Tab 的来源，用于底栏显示。
+ *
+ * 不能直接用 new URL(tab.url)：内置组件的 url 是相对路径（如 /widget/cctv），
+ * 而 URL 构造函数遇到相对路径会抛 TypeError，导致整个 switchTab 中断、
+ * 底栏永远停在初始文案。这里补上 base，并对异常输入兜底。
+ */
+function describeTabSource(url) {
+  if (!url) return '未知来源';
+  try {
+    const parsed = new URL(url, window.location.href);
+    // 站内组件显示为「本地组件」，比显示 localhost 更有意义
+    return parsed.origin === window.location.origin ? '本地组件' : parsed.hostname;
+  } catch (e) {
+    return url;
   }
 }
 

@@ -4,7 +4,7 @@
 
 一个赛博朋克风格的多屏监控仪表板，支持实时态势感知、AI 助手、新闻聚合和系统监控。
 
-![Preview](https://img.shields.io/badge/Preview-8080-cyan?style=flat-square)
+![Preview](https://img.shields.io/badge/Preview-38080-cyan?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.11+-blue?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
@@ -23,6 +23,7 @@
 - **🗺️ 内置地图** - Leaflet + OpenStreetMap 暗色主题
 - **🚢 船舶追踪** - MarineTraffic / VesselFinder 集成
 - **📱 社交媒体轮播** - X/Twitter、Threads、Bluesky、Mastodon、Reddit、微博
+- **🖥️ 内置终端** - 真实 PTY 会话，可运行任意命令与 TUI 程序（vim / top / claude），无需外部依赖
 - **🧿 Claude Code 终端** - 通过 claude-code-web 在浏览器中使用 Claude Code
 - **📈 股票行情** - TradingView 图表小组件
 - **📰 新闻聚合** - RSS 订阅（BBC、Reuters、NHK 等）
@@ -43,7 +44,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-访问 http://localhost:8080
+访问 http://localhost:38080
 
 ### 方式二：集成 Claude Code
 
@@ -58,7 +59,7 @@ start-with-claude.bat
 ```
 
 这会同时启动：
-- FAIRY-DESK @ http://localhost:8080
+- FAIRY-DESK @ http://localhost:38080
 - claude-code-web @ http://localhost:3000
 
 ### 方式三：Docker
@@ -72,6 +73,7 @@ docker-compose up --build
 ```
 fairy-desk/
 ├── app.py                 # Flask 后端主程序
+├── terminal.py            # 内置终端：真实 PTY + WebSocket 桥接
 ├── config.json            # 配置文件
 ├── requirements.txt       # Python 依赖
 ├── start-with-claude.sh   # Linux/macOS 启动脚本
@@ -79,8 +81,10 @@ fairy-desk/
 ├── static/
 │   ├── css/
 │   │   └── theme.css      # 赛博朋克主题
-│   └── js/
-│       └── core.js        # 核心 JavaScript
+│   ├── js/
+│   │   └── core.js        # 核心 JavaScript
+│   └── vendor/
+│       └── xterm/         # 内置的 xterm.js（终端前端，离线可用）
 └── templates/
     ├── index.html         # 主入口
     ├── left.html          # 左屏
@@ -117,6 +121,8 @@ fairy-desk/
 | `/api/system/stats` | GET | 系统状态（CPU/内存/网络/GPU） |
 | `/api/system/logs` | GET | 系统日志 SSE 流 |
 | `/api/feeds/news` | GET | RSS 新闻聚合 |
+| `/api/terminal/info` | GET | 终端可用性与访问令牌（仅本机、同源） |
+| `/ws/terminal` | WS | 内置终端 WebSocket（真实 PTY） |
 | `/api/config` | GET/POST | 配置管理 |
 | `/api/config/tabs` | GET/POST | Tab 管理 |
 | `/api/config/tabs/<id>` | PUT/DELETE | 单个 Tab 操作 |
@@ -133,7 +139,7 @@ fairy-desk/
 {
   "server": {
     "host": "0.0.0.0",
-    "port": 8080
+    "port": 38080
   },
   "hidrs": {
     "endpoint": "http://localhost:5000",
@@ -191,6 +197,53 @@ cd ../backend && python crawler_server.py
 # 再启动 FAIRY-DESK
 cd ../fairy-desk && python app.py
 ```
+
+## 🖥️ 内置终端
+
+中屏控制台的「终端」标签是一个**真实的 PTY 会话**，由后端 `terminal.py`
+通过 `/ws/terminal` 桥接到浏览器端的 xterm.js。可以直接运行任意命令，
+包括 `vim`、`top`、`claude` 这类全屏 TUI 程序，窗口尺寸会自动同步。
+
+无需安装 ttyd 或任何外部程序，只要 `pip install -r requirements.txt`
+装上 `flask-sock` 即可。
+
+### 安全说明
+
+终端等同于 shell 权限，因此默认做了四层限制：
+
+| 限制 | 说明 |
+|------|------|
+| 访问令牌 | 进程启动时随机生成，不落盘，WebSocket 必须携带 |
+| 来源校验 | 校验 Origin 头，阻止其它网站借用户浏览器窃取令牌并连接 |
+| 仅限本机 | 默认只接受来自 `127.0.0.1` / `::1` 的连接 |
+| 会话上限 | 最多 8 个并发会话 |
+
+### 配置
+
+```json
+{
+  "terminal": {
+    "enabled": true,
+    "shell": "",
+    "cwd": "",
+    "allow_remote": false,
+    "allowed_origins": []
+  }
+}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `enabled` | 设为 `false` 可完全关闭终端功能 |
+| `shell` | 指定 shell，留空则依次尝试 `$SHELL`、`/bin/bash`、`/bin/sh` |
+| `cwd` | 终端起始目录，留空则为项目根目录 |
+| `allow_remote` | 允许非本机地址连接（**请确认网络环境可信**） |
+| `allowed_origins` | 额外信任的来源，例如反向代理的域名 |
+
+### 平台支持
+
+依赖 POSIX 的 `pty` 模块，支持 Linux 与 macOS。Windows 下终端标签会
+明确提示不可用，建议在 WSL 中运行 FAIRY-DESK。
 
 ## 🧿 Claude Code 集成
 
@@ -251,7 +304,7 @@ cd ../fairy-desk && python app.py
 2. 或直接编辑 `config.json`
 3. 或调用 API：
    ```bash
-   curl -X POST http://localhost:8080/api/config/tabs \
+   curl -X POST http://localhost:38080/api/config/tabs \
      -H "Content-Type: application/json" \
      -d '{"name":"新Tab","url":"https://...","icon":"🌐"}'
    ```

@@ -5,6 +5,38 @@
   <link rel="icon" href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'&gt;&lt;text y='.9em' font-size='90'&gt;🧿&lt;/text&gt;&lt;/svg&gt;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FAIRY-DESK - 社交媒体</title>
+  <!--
+    静态 iframe 的 onload / onerror 可能在页面底部脚本解析完成前触发，
+    那时真实处理函数尚未定义，会抛 "hideLoading is not defined"，
+    加载遮罩也就永远不会消失。这里先用占位函数把调用记录下来，
+    待底部脚本定义好真实实现后由 __replayEarlyHandlers() 回放。
+  -->
+  <script>
+    (function () {
+      var pending = [];
+      var names = ['hideLoading', 'showFallback', 'showTwitterFallback',
+                   'showFacebookFallback', 'showWeiboFallback'];
+
+      names.forEach(function (name) {
+        var stub = function () {
+          pending.push({ name: name, args: [].slice.call(arguments) });
+        };
+        stub.isEarlyStub = true;
+        window[name] = stub;
+      });
+
+      window.__replayEarlyHandlers = function () {
+        var queued = pending;
+        pending = [];
+        queued.forEach(function (call) {
+          var fn = window[call.name];
+          if (typeof fn === 'function' && !fn.isEarlyStub) {
+            fn.apply(null, call.args);
+          }
+        });
+      };
+    })();
+  </script>
   <style>
     * {
       margin: 0;
@@ -940,6 +972,9 @@
         }
       });
     });
+
+    // 真实实现已就位，回放脚本解析前就已触发的 onload / onerror
+    if (window.__replayEarlyHandlers) window.__replayEarlyHandlers();
   </script>
 </body>
 </html>

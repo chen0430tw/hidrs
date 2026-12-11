@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FAIRY-DESK - 中屏 · 控制台</title>
   <link rel="stylesheet" href="/static/css/theme.css">
+  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
   <style>
     .center-layout {
       display: flex;
@@ -108,6 +109,64 @@
       font-size: 13px;
       color: var(--text-terminal);
       padding: 12px;
+    }
+
+    /* 内置终端（xterm.js） */
+    .terminal-xterm-wrap {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      min-height: 0;
+      background: #0d1117;
+    }
+
+    .terminal-xterm-wrap.visible { display: flex; }
+
+    #xterm-host {
+      flex: 1;
+      min-height: 0;
+      padding: 6px 8px;
+    }
+
+    .terminal-status {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--bg-tertiary);
+      border-top: 1px solid var(--border-color);
+      color: var(--text-muted);
+    }
+
+    .terminal-status .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .terminal-status.connected .dot { background: #22c55e; }
+    .terminal-status.connecting .dot { background: #eab308; }
+    .terminal-status.failed .dot { background: #ef4444; }
+
+    .terminal-status button {
+      margin-left: auto;
+      background: transparent;
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      border-radius: 3px;
+      padding: 2px 10px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .terminal-status button:hover {
+      color: var(--neon-cyan);
+      border-color: var(--neon-cyan);
     }
 
     /* AI Agent 侧边栏 */
@@ -290,8 +349,15 @@
             <div class="terminal-content" id="system-logs">
               <!-- 日志由 JS 动态渲染 -->
             </div>
-            <!-- ttyd 真实终端 iframe -->
-            <iframe id="ttyd-terminal" src="" style="display: none; flex: 1; width: 100%; border: none; background: #0d1117;"></iframe>
+            <!-- 内置终端：真实 PTY，经 /ws/terminal 桥接 -->
+            <div class="terminal-xterm-wrap" id="terminal-pane">
+              <div id="xterm-host"></div>
+              <div class="terminal-status" id="terminal-status">
+                <span class="dot"></span>
+                <span id="terminal-status-text">未连接</span>
+                <button type="button" id="terminal-reconnect" onclick="reconnectTerminal()">重新连接</button>
+              </div>
+            </div>
             <!-- Claude Code 终端 iframe -->
             <iframe id="claude-terminal" src="" style="display: none; flex: 1; width: 100%; border: none;"></iframe>
           </div>
@@ -327,37 +393,21 @@
     </div>
   </div>
 
+  <script src="/static/vendor/xterm/xterm.js"></script>
+  <script src="/static/vendor/xterm/addon-fit.js"></script>
   <script src="/static/js/core.js"></script>
   <script>
     // 中屏特定逻辑
 
     let currentTerminalTab = 'logs';
-    let ttydUrl = null;       // 探测到的 ttyd 地址
-    let ttydChecked = false;  // 是否已探测
     let claudeConnected = false;  // Claude 是否已直连
     let claudeWebUrl = null;      // 探测到的 claude-code-web 地址
 
-    // 探测 ttyd 是否可用（no-cors 因为 ttyd 不返回 CORS 头）
-    async function detectTtyd() {
-      if (ttydChecked) return ttydUrl;
-      var ports = [7681, 7682, 7680];
-      for (var i = 0; i < ports.length; i++) {
-        var url = 'http://localhost:' + ports[i];
-        try {
-          var resp = await fetch(url, {
-            method: 'HEAD',
-            mode: 'no-cors',
-            signal: AbortSignal.timeout(2000)
-          });
-          // no-cors 成功返回 opaque response（status=0, type='opaque'）
-          // 失败则抛异常进 catch
-          ttydUrl = url;
-          break;
-        } catch (e) { /* 端口不通，继续 */ }
-      }
-      ttydChecked = true;
-      return ttydUrl;
-    }
+    // ---- 内置终端（xterm.js + /ws/terminal 真实 PTY）----
+    let term = null;          // xterm.js 实例
+    let termFit = null;       // fit 插件
+    let termSocket = null;    // WebSocket 连接
+    let termStarting = false; // 正在建立连接，避免重复触发
 
     // 探测 claude-code-web 是否可用（从 center.html 层级直连）
     async function detectClaudeWeb() {
@@ -404,13 +454,13 @@
     async function connectClaude() {
       var claudeFrame = document.getElementById('claude-terminal');
       var content = document.getElementById('system-logs');
-      var ttydFrame = document.getElementById('ttyd-terminal');
+      var termPane = document.getElementById('terminal-pane');
 
       // 切到 Claude tab
       currentTerminalTab = 'claude';
       updateTabState('claude');
       content.style.display = 'none';
-      ttydFrame.style.display = 'none';
+      termPane.classList.remove('visible');
       claudeFrame.style.display = 'block';
 
       // 显示连接中状态
@@ -454,11 +504,11 @@
 
       var content = document.getElementById('system-logs');
       var claudeFrame = document.getElementById('claude-terminal');
-      var ttydFrame = document.getElementById('ttyd-terminal');
+      var termPane = document.getElementById('terminal-pane');
 
       if (tab === 'claude') {
         content.style.display = 'none';
-        ttydFrame.style.display = 'none';
+        termPane.classList.remove('visible');
         claudeFrame.style.display = 'block';
 
         if (claudeConnected && claudeFrame.src && claudeFrame.src !== 'about:blank') {
@@ -468,151 +518,191 @@
         // 首次点击或未连接 → 触发自动连接（与连接按钮相同逻辑）
         connectClaude();
       } else if (tab === 'terminal') {
-        // ttyd 真实终端（或回退到模拟终端）
+        // 内置终端：真实 PTY
+        content.style.display = 'none';
         claudeFrame.style.display = 'none';
-
-        if (ttydChecked && ttydUrl) {
-          // 已探测到 ttyd，直接显示
-          content.style.display = 'none';
-          ttydFrame.style.display = 'block';
-          if (!ttydFrame.src || ttydFrame.src === '' || ttydFrame.src === 'about:blank') {
-            ttydFrame.src = ttydUrl;
-          }
-        } else {
-          // 没有 ttyd 或尚未探测：立即显示回退终端
-          content.style.display = 'block';
-          ttydFrame.style.display = 'none';
-          showFallbackTerminal(content);
-
-          // 首次：在后台探测 ttyd，找到则自动切换
-          if (!ttydChecked) {
-            detectTtyd().then(function(url) {
-              if (url && currentTerminalTab === 'terminal') {
-                content.style.display = 'none';
-                ttydFrame.style.display = 'block';
-                ttydFrame.src = url;
-              }
-            });
-          }
-        }
+        termPane.classList.add('visible');
+        openTerminal();
       } else {
         // 日志
         content.style.display = 'block';
         claudeFrame.style.display = 'none';
-        ttydFrame.style.display = 'none';
+        termPane.classList.remove('visible');
         content.innerHTML = '';
         initSystemLogs();
       }
     }
 
-    async function loadTtydOrFallback(content, ttydFrame) {
-      var url = await detectTtyd();
-      if (url) {
-        // ttyd 可用，加载 iframe
-        content.style.display = 'none';
-        ttydFrame.style.display = 'block';
-        if (!ttydFrame.src || ttydFrame.src === '' || ttydFrame.src === 'about:blank') {
-          ttydFrame.src = url;
+    // ========================================================
+    // 内置终端：xterm.js <-> /ws/terminal（后端真实 PTY）
+    // ========================================================
+
+    function setTerminalStatus(state, text) {
+      var bar = document.getElementById('terminal-status');
+      var label = document.getElementById('terminal-status-text');
+      if (!bar || !label) return;
+      bar.classList.remove('connected', 'connecting', 'failed');
+      if (state) bar.classList.add(state);
+      label.textContent = text;
+    }
+
+    function ensureTerminal() {
+      if (term) return term;
+      if (typeof Terminal === 'undefined') {
+        setTerminalStatus('failed', '终端组件加载失败：/static/vendor/xterm/xterm.js 未能载入');
+        return null;
+      }
+
+      term = new Terminal({
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: 13,
+        cursorBlink: true,
+        scrollback: 5000,
+        theme: {
+          background: '#0d1117',
+          foreground: '#c9d1d9',
+          cursor: '#00f0ff',
+          selectionBackground: 'rgba(0,240,255,0.25)'
         }
-      } else {
-        // ttyd 不可用，显示安装提示 + 模拟终端
-        content.style.display = 'block';
-        ttydFrame.style.display = 'none';
-        showFallbackTerminal(content);
-      }
-    }
-
-    function showFallbackTerminal(content) {
-      content.innerHTML = '';
-
-      var banner = document.createElement('div');
-      banner.className = 'terminal-line';
-      banner.style.color = 'var(--neon-cyan)';
-      banner.textContent = 'FAIRY-DESK Terminal v1.0.0';
-      content.appendChild(banner);
-
-      var ttydHint = document.createElement('div');
-      ttydHint.className = 'terminal-line';
-      ttydHint.style.cssText = 'color: #eab308; margin: 8px 0; padding: 8px; background: rgba(234,179,8,0.1); border-radius: 4px; font-size: 12px;';
-      ttydHint.textContent = '💡 安装 ttyd 可获得真实终端体验（审计更方便）：pip install ttyd 或 brew install ttyd，然后运行 ttyd -p 7681 bash';
-      content.appendChild(ttydHint);
-
-      var helpLine = document.createElement('div');
-      helpLine.className = 'terminal-line';
-      helpLine.style.color = 'var(--text-muted)';
-      helpLine.textContent = "输入 'help' 查看可用命令";
-      content.appendChild(helpLine);
-
-      var inputDiv = document.createElement('div');
-      inputDiv.className = 'terminal-input';
-
-      var prompt = document.createElement('span');
-      prompt.className = 'prompt';
-      prompt.textContent = '$';
-      inputDiv.appendChild(prompt);
-
-      var input = document.createElement('input');
-      input.type = 'text';
-      input.id = 'terminal-input';
-      input.addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') executeCommand(this.value);
       });
-      inputDiv.appendChild(input);
 
-      content.appendChild(inputDiv);
-      input.focus();
+      if (typeof FitAddon !== 'undefined' && FitAddon.FitAddon) {
+        termFit = new FitAddon.FitAddon();
+        term.loadAddon(termFit);
+      }
+
+      term.open(document.getElementById('xterm-host'));
+      fitTerminal();
+
+      // 键盘输入转发到 pty
+      term.onData(function (data) {
+        if (termSocket && termSocket.readyState === WebSocket.OPEN) {
+          termSocket.send(JSON.stringify({ type: 'input', data: data }));
+        }
+      });
+
+      // 面板尺寸变化时同步 pty 窗口大小，保证 TUI 正确重排
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(function () {
+          if (currentTerminalTab === 'terminal') fitTerminal();
+        }).observe(document.getElementById('xterm-host'));
+      }
+      window.addEventListener('resize', function () {
+        if (currentTerminalTab === 'terminal') fitTerminal();
+      });
+
+      return term;
     }
 
-    function executeCommand(cmd) {
-      var content = document.getElementById('system-logs');
-      var input = document.getElementById('terminal-input');
-
-      // 添加命令到输出
-      var cmdLine = document.createElement('div');
-      cmdLine.className = 'terminal-line';
-      var cmdSpan = document.createElement('span');
-      cmdSpan.style.color = 'var(--neon-green)';
-      cmdSpan.textContent = '$ ' + cmd;
-      cmdLine.appendChild(cmdSpan);
-      content.insertBefore(cmdLine, content.lastElementChild);
-
-      // 处理命令
-      var output = '';
-      var cmdLower = cmd.toLowerCase().trim();
-
-      if (cmdLower === 'help') {
-        output = '可用命令:\n  claude    - 启动 Claude Code\n  clear     - 清屏\n  status    - 系统状态\n  hidrs     - HIDRS 连接状态\n  help      - 显示帮助';
-      } else if (cmdLower === 'clear') {
-        switchTerminalTab('terminal');
+    function fitTerminal() {
+      if (!term || !termFit) return;
+      try {
+        termFit.fit();
+      } catch (e) {
         return;
-      } else if (cmdLower === 'status') {
-        output = 'FAIRY-DESK 运行中\n' +
-          'CPU: ' + (document.querySelector('#metric-cpu .metric-value')?.textContent || '--') + '\n' +
-          '内存: ' + (document.querySelector('#metric-memory .metric-value')?.textContent || '--') + '\n' +
-          'HIDRS: ' + (FairyDesk.hidrsConnected ? '已连接' : '未连接');
-      } else if (cmdLower === 'hidrs') {
-        output = FairyDesk.hidrsConnected
-          ? 'HIDRS 已连接，全部功能可用'
-          : 'HIDRS 未连接，部分功能受限\n运行 HIDRS 后可获得网络拓扑监控、全息搜索等功能';
-      } else if (cmdLower === 'claude') {
-        output = '正在切换到 Claude Code 终端...';
-        showNotification('切换到 Claude Code 终端', 'info');
-        setTimeout(function() { switchTerminalTab('claude'); }, 500);
-      } else if (cmd.trim()) {
-        output = '命令未找到: ' + cmd + '\n输入 \'help\' 查看可用命令';
       }
-
-      if (output) {
-        var outputLine = document.createElement('div');
-        outputLine.className = 'terminal-line';
-        outputLine.style.whiteSpace = 'pre-wrap';
-        outputLine.textContent = output;
-        content.insertBefore(outputLine, content.lastElementChild);
+      if (termSocket && termSocket.readyState === WebSocket.OPEN) {
+        termSocket.send(JSON.stringify({
+          type: 'resize', cols: term.cols, rows: term.rows
+        }));
       }
-
-      input.value = '';
-      content.scrollTop = content.scrollHeight;
     }
+
+    async function openTerminal() {
+      if (!ensureTerminal()) return;
+      term.focus();
+
+      // 已连接或正在连接则不重复建立
+      if (termStarting) return;
+      if (termSocket &&
+          (termSocket.readyState === WebSocket.OPEN ||
+           termSocket.readyState === WebSocket.CONNECTING)) {
+        fitTerminal();
+        return;
+      }
+
+      termStarting = true;
+      setTerminalStatus('connecting', '正在连接…');
+
+      let info;
+      try {
+        const resp = await fetch('/api/terminal/info', {
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!resp.ok) {
+          const detail = await resp.json().catch(function () { return {}; });
+          throw new Error(detail.error || ('HTTP ' + resp.status));
+        }
+        info = await resp.json();
+      } catch (err) {
+        termStarting = false;
+        setTerminalStatus('failed', '无法获取终端信息：' + err.message);
+        term.writeln('\x1b[31m无法获取终端信息：' + err.message + '\x1b[0m');
+        return;
+      }
+
+      if (!info.available) {
+        termStarting = false;
+        setTerminalStatus('failed', info.reason || '终端不可用');
+        term.writeln('\x1b[31m终端不可用：' + (info.reason || '未知原因') + '\x1b[0m');
+        return;
+      }
+
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = proto + '//' + location.host + '/ws/terminal'
+        + '?token=' + encodeURIComponent(info.token)
+        + '&cols=' + term.cols + '&rows=' + term.rows;
+
+      let socket;
+      try {
+        socket = new WebSocket(url);
+      } catch (err) {
+        termStarting = false;
+        setTerminalStatus('failed', '无法建立 WebSocket：' + err.message);
+        return;
+      }
+      termSocket = socket;
+
+      socket.onopen = function () {
+        termStarting = false;
+        setTerminalStatus('connected', '已连接 · ' + (info.cwd || ''));
+        fitTerminal();
+        term.focus();
+      };
+
+      socket.onmessage = function (event) {
+        term.write(event.data);
+      };
+
+      socket.onerror = function () {
+        termStarting = false;
+        setTerminalStatus('failed', '连接出错');
+      };
+
+      socket.onclose = function () {
+        termStarting = false;
+        if (termSocket === socket) termSocket = null;
+        setTerminalStatus('failed', '连接已断开');
+        term.writeln('\r\n\x1b[33m[会话已结束，点击「重新连接」可再次打开]\x1b[0m');
+      };
+    }
+
+    function reconnectTerminal() {
+      if (termSocket) {
+        try { termSocket.close(); } catch (e) { /* 已关闭 */ }
+        termSocket = null;
+      }
+      termStarting = false;
+      if (term) term.reset();
+      openTerminal();
+    }
+
+    // 离开页面时主动关闭会话，让后端及时回收子进程
+    window.addEventListener('beforeunload', function () {
+      if (termSocket) {
+        try { termSocket.close(); } catch (e) { /* 忽略 */ }
+      }
+    });
 
     function sendAgentMessage() {
       const input = document.getElementById('agent-input');
