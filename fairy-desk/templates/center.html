@@ -117,7 +117,8 @@
       display: none;
       flex-direction: column;
       min-height: 0;
-      background: #0d1117;
+      /* 与 xterm 自身背景保持一致：终端四周有内边距，会露出这一层 */
+      background: var(--terminal-bg, #0d1117);
     }
 
     .terminal-xterm-wrap.visible { display: flex; }
@@ -546,6 +547,30 @@
       label.textContent = text;
     }
 
+    /**
+     * 取当前应该用的终端背景色。
+     *
+     * 设置页存的是 theme.terminal_bg_color，core.js 会把它写进 CSS 变量
+     * --terminal-bg。xterm 不吃 CSS 变量，必须显式读出来传进它的 theme，
+     * 否则设置页怎么改都不会生效。
+     */
+    function currentTerminalBg() {
+      var fromConfig = window.FairyDesk && FairyDesk.config
+        && FairyDesk.config.theme && FairyDesk.config.theme.terminal_bg_color;
+      if (fromConfig) return fromConfig;
+      var fromCss = getComputedStyle(document.documentElement)
+        .getPropertyValue('--terminal-bg').trim();
+      return fromCss || '#0d1117';
+    }
+
+    // 把当前背景色应用到已创建的终端（切回标签时调用，配置改动即时生效）
+    function applyTerminalTheme() {
+      if (!term) return;
+      var bg = currentTerminalBg();
+      if (term.options.theme && term.options.theme.background === bg) return;
+      term.options.theme = Object.assign({}, term.options.theme, { background: bg });
+    }
+
     function ensureTerminal() {
       if (term) return term;
       if (typeof Terminal === 'undefined') {
@@ -559,7 +584,7 @@
         cursorBlink: true,
         scrollback: 5000,
         theme: {
-          background: '#0d1117',
+          background: currentTerminalBg(),
           foreground: '#c9d1d9',
           cursor: '#00f0ff',
           selectionBackground: 'rgba(0,240,255,0.25)'
@@ -610,6 +635,7 @@
 
     async function openTerminal() {
       if (!ensureTerminal()) return;
+      applyTerminalTheme();
       term.focus();
 
       // 已连接或正在连接则不重复建立
