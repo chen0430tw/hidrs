@@ -67,8 +67,8 @@ echo ═════════════════════════
 echo ✓ 服务已启动
 echo ═══════════════════════════════════════════
 echo.
-echo   FAIRY-DESK:       http://localhost:8080
-echo   三联屏预览:       http://localhost:8080/preview
+echo   FAIRY-DESK:       http://localhost:38080
+echo   三联屏预览:       http://localhost:38080/preview
 if not defined SKIP_CLAUDE (
     echo   Claude Code Web:  http://localhost:3000
 )

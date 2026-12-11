@@ -6,6 +6,39 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FAIRY-DESK - 三联屏预览</title>
   <link rel="stylesheet" href="/static/css/theme.css">
+  <!-- 必须放在 iframe 之前：iframe 的 onload 可能早于页面底部脚本解析完成 -->
+  <script>
+    function hideLoading(screen) {
+      const el = document.getElementById('loading-' + screen);
+      if (el) {
+        setTimeout(() => el.classList.add('hidden'), 300);
+      }
+    }
+
+    function openFullscreen(path) {
+      window.open(path, '_blank', 'width=1920,height=1080');
+    }
+
+    function openAllWindows() {
+      // 计算窗口位置，尝试分布到多屏
+      const w = 960, h = 600;
+      window.open('/left', 'fairy-left', `width=${w},height=${h},left=0,top=50`);
+      setTimeout(() => {
+        window.open('/center', 'fairy-center', `width=${w},height=${h},left=${w + 10},top=50`);
+      }, 100);
+      setTimeout(() => {
+        window.open('/right', 'fairy-right', `width=${w},height=${h},left=${(w + 10) * 2},top=50`);
+      }, 200);
+    }
+
+    function refreshAll() {
+      document.querySelectorAll('.monitor-screen iframe').forEach((iframe, i) => {
+        const loading = document.getElementById('loading-' + ['left', 'center', 'right'][i]);
+        if (loading) loading.classList.remove('hidden');
+        iframe.src = iframe.src;
+      });
+    }
+  </script>
   <style>
     * {
       margin: 0;
@@ -395,37 +428,5 @@
     <span class="hint">将三个窗口分别拖到三台显示器即可使用</span>
   </div>
 
-  <script>
-    function hideLoading(screen) {
-      const el = document.getElementById('loading-' + screen);
-      if (el) {
-        setTimeout(() => el.classList.add('hidden'), 300);
-      }
-    }
-
-    function openFullscreen(path) {
-      window.open(path, '_blank', 'width=1920,height=1080');
-    }
-
-    function openAllWindows() {
-      // 计算窗口位置，尝试分布到多屏
-      const w = 960, h = 600;
-      window.open('/left', 'fairy-left', `width=${w},height=${h},left=0,top=50`);
-      setTimeout(() => {
-        window.open('/center', 'fairy-center', `width=${w},height=${h},left=${w + 10},top=50`);
-      }, 100);
-      setTimeout(() => {
-        window.open('/right', 'fairy-right', `width=${w},height=${h},left=${(w + 10) * 2},top=50`);
-      }, 200);
-    }
-
-    function refreshAll() {
-      document.querySelectorAll('.monitor-screen iframe').forEach((iframe, i) => {
-        const loading = document.getElementById('loading-' + ['left', 'center', 'right'][i]);
-        if (loading) loading.classList.remove('hidden');
-        iframe.src = iframe.src;
-      });
-    }
-  </script>
 </body>
 </html>

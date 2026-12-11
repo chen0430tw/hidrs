@@ -84,8 +84,8 @@ echo -e "${GREEN}═════════════════════
 echo -e "${GREEN}✓ 全部服务已启动${NC}"
 echo -e "${GREEN}═══════════════════════════════════════════${NC}"
 echo ""
-echo -e "  FAIRY-DESK:       ${CYAN}http://localhost:8080${NC}"
-echo -e "  三联屏预览:       ${CYAN}http://localhost:8080/preview${NC}"
+echo -e "  FAIRY-DESK:       ${CYAN}http://localhost:38080${NC}"
+echo -e "  三联屏预览:       ${CYAN}http://localhost:38080/preview${NC}"
 if [ -z "$SKIP_CLAUDE" ]; then
     echo -e "  Claude Code Web:  ${CYAN}http://localhost:3000${NC}"
 fi

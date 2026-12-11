@@ -4,7 +4,7 @@
 
 一个赛博朋克风格的多屏监控仪表板，支持实时态势感知、AI 助手、新闻聚合和系统监控。
 
-![Preview](https://img.shields.io/badge/Preview-8080-cyan?style=flat-square)
+![Preview](https://img.shields.io/badge/Preview-38080-cyan?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.11+-blue?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
@@ -44,7 +44,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-访问 http://localhost:8080
+访问 http://localhost:38080
 
 ### 方式二：集成 Claude Code
 
@@ -59,7 +59,7 @@ start-with-claude.bat
 ```
 
 这会同时启动：
-- FAIRY-DESK @ http://localhost:8080
+- FAIRY-DESK @ http://localhost:38080
 - claude-code-web @ http://localhost:3000
 
 ### 方式三：Docker
@@ -139,7 +139,7 @@ fairy-desk/
 {
   "server": {
     "host": "0.0.0.0",
-    "port": 8080
+    "port": 38080
   },
   "hidrs": {
     "endpoint": "http://localhost:5000",
@@ -304,7 +304,7 @@ cd ../fairy-desk && python app.py
 2. 或直接编辑 `config.json`
 3. 或调用 API：
    ```bash
-   curl -X POST http://localhost:8080/api/config/tabs \
+   curl -X POST http://localhost:38080/api/config/tabs \
      -H "Content-Type: application/json" \
      -d '{"name":"新Tab","url":"https://...","icon":"🌐"}'
    ```
