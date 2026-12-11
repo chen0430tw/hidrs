@@ -123,6 +123,8 @@ fairy-desk/
 | `/api/feeds/news` | GET | RSS 新闻聚合 |
 | `/api/terminal/info` | GET | 终端可用性与访问令牌（仅本机、同源） |
 | `/ws/terminal` | WS | 内置终端 WebSocket（真实 PTY） |
+| `/api/cctv/check` | POST | 检测 CCTV 源是否可用（仅本机、同源） |
+| `/api/cctv/resolve` | POST | 把 YouTube 链接转成可嵌入地址（仅本机、同源） |
 | `/api/config` | GET/POST | 配置管理 |
 | `/api/config/tabs` | GET/POST | Tab 管理 |
 | `/api/config/tabs/<id>` | PUT/DELETE | 单个 Tab 操作 |
@@ -251,6 +253,52 @@ Windows 的依赖带有 `sys_platform == "win32"` 标记，Linux/macOS 上不会
 
 > **不要执行 `pip install ttyd`。** ttyd 是 C 语言写的程序，不是 Python 包，
 > PyPI 上没有它，这条命令永远会失败。本项目的终端不再需要 ttyd。
+
+## 📹 CCTV 源管理
+
+左屏 CCTV 把第三方直播源嵌进 iframe。源失效时画面只是一片空白，从界面上
+看不出是"还在加载"还是"这个源已经没了"。设置页提供了两个工具。
+
+### 检测
+
+每行的「检测」按钮，以及列表上方的「全部检测」，会让**服务端**实际请求
+一次该地址，给出真实状态：
+
+| 徽标 | 含义 |
+|------|------|
+| 直播中 | 正在直播，可用 |
+| 可访问 | 非 YouTube 源，HTTP 请求成功 |
+| 直播已结束 | 视频页还在，但没有实时画面 |
+| 非直播 | 是普通视频，不是直播 |
+| 禁止嵌入 | 频道禁止站外嵌入，iframe 里只会是黑屏 |
+| 已失效 | 视频被删除、转为私有，或 HTTP 4xx/5xx |
+| 检测失败 | 超时或网络不可达 |
+
+必须由服务端来测：浏览器读不到跨域 iframe 的加载结果，前端区分不了
+"加载中"和"加载失败"。
+
+### 链接老失效？改用频道地址
+
+YouTube 直播源反复失效的主要原因是：频道重开直播时 videoId 会变，原来的
+`embed/<videoId>` 就指向了一场已经结束的直播。
+
+在添加框或编辑框里粘贴**频道**链接（`/channel/UC…` 或 `/@频道名`），会自动
+转成：
+
+```
+https://www.youtube.com/embed/live_stream?channel=<channelId>&autoplay=1&mute=1&controls=0
+```
+
+这种地址跟随该频道**当前正在直播的那一路**，换场次不会失效。长期监控源
+建议都用这种形式。
+
+`/@频道名` 需要联网解析成 channelId，由 `/api/cctv/resolve` 完成；
+`/channel/UC…` 和 `watch?v=` 在前端本地就能转换。
+
+### 编辑
+
+「编辑」会把该行就地换成名称和 URL 两个输入框，Enter 保存、Esc 取消。
+改动在点击页面底部「保存设置」后才写入 `config.json`。
 
 ## 🧿 Claude Code 集成
 

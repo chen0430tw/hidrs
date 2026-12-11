@@ -259,9 +259,10 @@
     .camera-item .cam-index {
       font-size: 10px;
       color: var(--text-muted);
-      width: 36px;
+      width: 46px;
       flex-shrink: 0;
       font-family: monospace;
+      white-space: nowrap;
     }
 
     .camera-item .cam-info {
@@ -309,6 +310,78 @@
     .camera-item .cam-actions button.danger:hover {
       border-color: var(--status-danger);
       color: var(--status-danger);
+    }
+
+    /* 行内编辑：编辑时整行替换成两个输入框，长 URL 才改得动 */
+    .camera-item .cam-edit {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .camera-item .cam-edit input {
+      width: 100%;
+      background: var(--bg-input, rgba(0, 0, 0, 0.3));
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      color: var(--text-primary);
+      padding: 5px 8px;
+      font-size: 12px;
+    }
+
+    .camera-item .cam-edit input:focus {
+      outline: none;
+      border-color: var(--neon-cyan);
+    }
+
+    .camera-item .cam-edit input.cam-edit-url {
+      font-family: monospace;
+      font-size: 11px;
+    }
+
+    .camera-item.editing {
+      align-items: flex-start;
+      background: rgba(0, 240, 255, 0.04);
+    }
+
+    .camera-item.editing .cam-actions {
+      flex-direction: column;
+    }
+
+    /* 检测结果徽标 */
+    .camera-item .cam-status {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      border: 1px solid currentColor;
+      flex-shrink: 0;
+      white-space: nowrap;
+      cursor: help;
+    }
+
+    .cam-status.s-live    { color: var(--status-success, #3fb950); }
+    .cam-status.s-ok      { color: var(--status-success, #3fb950); }
+    .cam-status.s-ended   { color: var(--status-warning, #d29922); }
+    .cam-status.s-video   { color: var(--status-warning, #d29922); }
+    .cam-status.s-blocked { color: var(--status-warning, #d29922); }
+    .cam-status.s-dead    { color: var(--status-danger, #f85149); }
+    .cam-status.s-error   { color: var(--text-muted); }
+    .cam-status.s-unknown { color: var(--text-muted); }
+    .cam-status.s-checking{ color: var(--neon-cyan); }
+
+    .camera-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+
+    .camera-toolbar .cam-check-summary {
+      font-size: 11px;
+      color: var(--text-muted);
     }
 
     .camera-edit-row {
@@ -450,6 +523,11 @@
               <div class="label-desc">添加、编辑或删除 CCTV 摄像头源</div>
             </div>
             <div class="settings-control">
+              <div class="camera-toolbar">
+                <button class="btn btn-secondary" id="cam-check-all" onclick="checkAllCameras()"
+                        style="padding: 4px 12px; font-size: 12px;">全部检测</button>
+                <span class="cam-check-summary" id="cam-check-summary"></span>
+              </div>
               <div class="camera-list" id="camera-list">
                 <!-- 由 JS 填充 -->
               </div>
@@ -460,7 +538,9 @@
               </div>
               <div style="font-size: 11px; color: var(--text-muted); margin-top: 8px; line-height: 1.6;">
                 支持格式：iframe 嵌入页（YouTube/网站）、MJPEG 串流（.mjpg）、HLS 串流（.m3u8）、图片快照（.jpg）<br>
-                YouTube 会自动转换 watch 链接为 embed 格式 ｜ MJPEG/图片会以 &lt;img&gt; 方式嵌入
+                YouTube 的 watch / youtu.be 链接会自动转成 embed 格式 ｜ MJPEG/图片会以 &lt;img&gt; 方式嵌入<br>
+                粘贴 YouTube <b>频道</b>链接（/channel/UC… 或 /@频道名）会转成频道直播嵌入地址，
+                该频道重开直播换了视频 ID 也不会失效 —— 推荐用这种方式添加长期监控源
               </div>
             </div>
           </div>
@@ -889,6 +969,28 @@
       });
     }
 
+    // 检测结果按 URL 存（索引会随增删漂移，URL 不会）
+    var camStatus = {};
+    // 当前处于行内编辑状态的摄像头索引，null 表示没有
+    var camEditingIndex = null;
+
+    var CAM_STATE_LABEL = {
+      live:     '直播中',
+      ok:       '可访问',
+      ended:    '直播已结束',
+      video:    '非直播',
+      blocked:  '禁止嵌入',
+      dead:     '已失效',
+      error:    '检测失败',
+      unknown:  '无法判断',
+      checking: '检测中…'
+    };
+
+    function getCameras() {
+      return (FairyDesk.config.left_screen && FairyDesk.config.left_screen.cctv
+              && FairyDesk.config.left_screen.cctv.cameras) || [];
+    }
+
     function populateCameras() {
       var cctvCfg = FairyDesk.config.left_screen?.cctv || { grid: '3x3', cameras: [] };
       var cameras = cctvCfg.cameras || [];
@@ -901,20 +1003,72 @@
       list.innerHTML = '';
 
       cameras.forEach(function(cam, i) {
+        var editing = (camEditingIndex === i);
+
         var item = document.createElement('div');
-        item.className = 'camera-item';
+        item.className = 'camera-item' + (editing ? ' editing' : '');
         item.dataset.index = i;
 
         var cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.checked = cam.enabled !== false;
         cb.dataset.camIndex = i;
+        // 立刻写回配置，否则增删改触发重绘时这里的勾选会被还原
+        cb.addEventListener('change', function() { cam.enabled = cb.checked; });
         item.appendChild(cb);
 
         var idx = document.createElement('span');
         idx.className = 'cam-index';
         idx.textContent = 'CAM-' + String(i + 1).padStart(2, '0');
         item.appendChild(idx);
+
+        var actions = document.createElement('div');
+        actions.className = 'cam-actions';
+
+        if (editing) {
+          var box = document.createElement('div');
+          box.className = 'cam-edit';
+
+          var nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.className = 'cam-edit-name';
+          nameInput.value = cam.name || '';
+          nameInput.placeholder = '摄像头名称';
+          box.appendChild(nameInput);
+
+          var urlInput = document.createElement('input');
+          urlInput.type = 'text';
+          urlInput.className = 'cam-edit-url';
+          urlInput.value = cam.url || '';
+          urlInput.placeholder = '视频流 URL';
+          box.appendChild(urlInput);
+
+          // Enter 保存、Esc 取消
+          [nameInput, urlInput].forEach(function(input) {
+            input.addEventListener('keydown', function(e) {
+              if (e.key === 'Enter') { e.preventDefault(); commitCameraEdit(); }
+              else if (e.key === 'Escape') { e.preventDefault(); cancelCameraEdit(); }
+            });
+          });
+
+          item.appendChild(box);
+
+          var okBtn = document.createElement('button');
+          okBtn.textContent = '保存';
+          okBtn.addEventListener('click', function() { commitCameraEdit(); });
+          actions.appendChild(okBtn);
+
+          var cancelBtn = document.createElement('button');
+          cancelBtn.textContent = '取消';
+          cancelBtn.addEventListener('click', function() { cancelCameraEdit(); });
+          actions.appendChild(cancelBtn);
+
+          item.appendChild(actions);
+          list.appendChild(item);
+          // 等插入 DOM 后再聚焦
+          setTimeout(function() { nameInput.focus(); nameInput.select(); }, 0);
+          return;
+        }
 
         var info = document.createElement('div');
         info.className = 'cam-info';
@@ -928,8 +1082,20 @@
         info.appendChild(urlSpan);
         item.appendChild(info);
 
-        var actions = document.createElement('div');
-        actions.className = 'cam-actions';
+        var st = camStatus[cam.url];
+        if (st) {
+          var badge = document.createElement('span');
+          badge.className = 'cam-status s-' + st.state;
+          badge.textContent = CAM_STATE_LABEL[st.state] || st.state;
+          badge.title = st.detail || '';
+          if (st.title) badge.title = st.title + (st.detail ? ' · ' + st.detail : '');
+          item.appendChild(badge);
+        }
+
+        var checkBtn = document.createElement('button');
+        checkBtn.textContent = '检测';
+        checkBtn.addEventListener('click', function() { checkCameras([i], checkBtn); });
+        actions.appendChild(checkBtn);
 
         var editBtn = document.createElement('button');
         editBtn.textContent = '编辑';
@@ -947,68 +1113,208 @@
       });
     }
 
-    function addCamera() {
-      var name = document.getElementById('new-cam-name').value.trim();
-      var url = document.getElementById('new-cam-url').value.trim();
+    /**
+     * 规范化视频流 URL。
+     *
+     * 先走后端 /api/cctv/resolve：它能把 @频道 这类链接联网解析成
+     * embed/live_stream?channel=<id>，这种地址跟着频道当前直播走，
+     * 频道重开直播换了 videoId 也不会失效。
+     * 后端不可用时退回本地正则，只处理不需要联网的 watch / youtu.be。
+     */
+    async function normalizeCameraUrl(url) {
+      try {
+        const resp = await fetch('/api/cctv/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.url) return { url: data.url, note: data.note || null };
+        }
+      } catch (e) {
+        // 后端不可达时静默退回本地处理
+      }
+      var m = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+      if (m) {
+        return {
+          url: 'https://www.youtube.com/embed/' + m[1] + '?autoplay=1&mute=1&controls=0',
+          note: '已转换为 embed 嵌入地址'
+        };
+      }
+      return { url: url, note: null };
+    }
+
+    async function addCamera() {
+      var nameEl = document.getElementById('new-cam-name');
+      var urlEl = document.getElementById('new-cam-url');
+      var btn = document.querySelector('.camera-edit-row button');
+      var name = nameEl.value.trim();
+      var url = urlEl.value.trim();
 
       if (!name || !url) {
         showNotification('请填写摄像头名称和 URL', 'error');
         return;
       }
 
-      // 自动补全 YouTube embed URL
-      var ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-      if (ytMatch) {
-        url = 'https://www.youtube.com/embed/' + ytMatch[1] + '?autoplay=1&mute=1&controls=0';
+      if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
+      try {
+        const normalized = await normalizeCameraUrl(url);
+
+        if (!FairyDesk.config.left_screen.cctv) {
+          FairyDesk.config.left_screen.cctv = { grid: '3x3', cameras: [] };
+        }
+        FairyDesk.config.left_screen.cctv.cameras.push({
+          name: name,
+          url: normalized.url,
+          enabled: true
+        });
+
+        nameEl.value = '';
+        urlEl.value = '';
+        populateCameras();
+        showNotification('摄像头已添加（保存后生效）'
+                         + (normalized.note ? ' · ' + normalized.note : ''), 'success');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '添加'; }
       }
-
-      if (!FairyDesk.config.left_screen.cctv) {
-        FairyDesk.config.left_screen.cctv = { grid: '3x3', cameras: [] };
-      }
-
-      FairyDesk.config.left_screen.cctv.cameras.push({
-        name: name,
-        url: url,
-        enabled: true
-      });
-
-      document.getElementById('new-cam-name').value = '';
-      document.getElementById('new-cam-url').value = '';
-
-      populateCameras();
-      showNotification('摄像头已添加（保存后生效）', 'success');
     }
 
+    // 行内编辑：把该行换成两个输入框，长 URL 才有办法整理
     function editCamera(index) {
-      var cameras = FairyDesk.config.left_screen?.cctv?.cameras;
-      if (!cameras || !cameras[index]) return;
+      if (!getCameras()[index]) return;
+      camEditingIndex = index;
+      populateCameras();
+    }
 
-      var cam = cameras[index];
-      var newName = prompt('摄像头名称：', cam.name);
-      if (newName === null) return;
+    function cancelCameraEdit() {
+      camEditingIndex = null;
+      populateCameras();
+    }
 
-      var newUrl = prompt('视频流 URL：', cam.url);
-      if (newUrl === null) return;
+    async function commitCameraEdit() {
+      if (camEditingIndex === null) return;
+      var index = camEditingIndex;
+      var cam = getCameras()[index];
+      var row = document.querySelector('.camera-item.editing');
+      if (!cam || !row) { camEditingIndex = null; populateCameras(); return; }
 
-      // 自动补全 YouTube embed URL
-      var ytMatch = newUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-      if (ytMatch) {
-        newUrl = 'https://www.youtube.com/embed/' + ytMatch[1] + '?autoplay=1&mute=1&controls=0';
+      var newName = row.querySelector('.cam-edit-name').value.trim();
+      var newUrl = row.querySelector('.cam-edit-url').value.trim();
+
+      if (!newUrl) {
+        showNotification('URL 不能为空', 'error');
+        return;
       }
 
-      cam.name = newName.trim() || cam.name;
-      cam.url = newUrl.trim() || cam.url;
+      var changed = (newUrl !== cam.url);
+      var note = null;
+      if (changed) {
+        const normalized = await normalizeCameraUrl(newUrl);
+        newUrl = normalized.url;
+        note = normalized.note;
+        delete camStatus[cam.url];   // 地址变了，旧的检测结果作废
+      }
 
+      cam.name = newName || cam.name;
+      cam.url = newUrl;
+
+      camEditingIndex = null;
       populateCameras();
-      showNotification('摄像头已更新（保存后生效）', 'success');
+      showNotification('摄像头已更新（保存后生效）' + (note ? ' · ' + note : ''), 'success');
+    }
+
+    // ===== 源可用性检测 =====
+
+    function renderCheckSummary(results) {
+      var summary = document.getElementById('cam-check-summary');
+      if (!summary) return;
+      if (!results || !results.length) { summary.textContent = ''; return; }
+      var bad = results.filter(function(r) {
+        return ['dead', 'blocked', 'ended', 'error'].indexOf(r.state) >= 0;
+      }).length;
+      summary.textContent = bad
+        ? ('检测 ' + results.length + ' 个，其中 ' + bad + ' 个有问题')
+        : ('检测 ' + results.length + ' 个，全部正常');
+    }
+
+    /**
+     * 检测指定下标的摄像头源。
+     * 浏览器拿不到跨域 iframe 的加载结果，必须由后端实际请求一次。
+     */
+    async function checkCameras(indexes, btn) {
+      var cameras = getCameras();
+      var targets = indexes
+        .map(function(i) { return { i: i, url: (cameras[i] || {}).url }; })
+        .filter(function(t) { return !!t.url; });
+
+      if (!targets.length) {
+        showNotification('没有可检测的源', 'error');
+        return;
+      }
+
+      var oldText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
+      targets.forEach(function(t) {
+        camStatus[t.url] = { state: 'checking', detail: '' };
+      });
+      populateCameras();
+
+      try {
+        const resp = await fetch('/api/cctv/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ urls: targets.map(function(t) { return t.url; }) })
+        });
+        if (!resp.ok) {
+          let msg = 'HTTP ' + resp.status;
+          try { const err = await resp.json(); if (err && err.error) msg = err.error; } catch (e) {}
+          throw new Error(msg);
+        }
+        const data = await resp.json();
+        const results = (data && data.results) || [];
+        results.forEach(function(r) {
+          camStatus[r.url] = {
+            state: r.state || 'unknown',
+            detail: r.detail || '',
+            title: r.title || ''
+          };
+        });
+        populateCameras();
+        renderCheckSummary(results);
+      } catch (e) {
+        targets.forEach(function(t) {
+          camStatus[t.url] = { state: 'error', detail: String(e.message || e) };
+        });
+        populateCameras();
+        showNotification('检测失败：' + (e.message || e), 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = oldText; }
+      }
+    }
+
+    function checkAllCameras() {
+      var cameras = getCameras();
+      if (!cameras.length) {
+        showNotification('还没有摄像头', 'error');
+        return;
+      }
+      var btn = document.getElementById('cam-check-all');
+      checkCameras(cameras.map(function(_, i) { return i; }), btn);
     }
 
     function removeCamera(index) {
       if (!confirm('确定删除此摄像头？')) return;
 
       var cameras = FairyDesk.config.left_screen?.cctv?.cameras;
-      if (cameras) {
+      if (cameras && cameras[index]) {
+        delete camStatus[cameras[index].url];
         cameras.splice(index, 1);
+        // 删除会让后面的下标前移，正在编辑的那一行要跟着挪，否则会编辑到别人
+        if (camEditingIndex !== null) {
+          if (camEditingIndex === index) camEditingIndex = null;
+          else if (camEditingIndex > index) camEditingIndex -= 1;
+        }
         populateCameras();
         showNotification('摄像头已删除（保存后生效）', 'success');
       }
@@ -1117,6 +1423,9 @@
       var activeGrid = document.querySelector('.grid-size-option.active');
       if (!config.left_screen.cctv) config.left_screen.cctv = { grid: '3x3', cameras: [] };
       config.left_screen.cctv.grid = activeGrid ? activeGrid.dataset.grid : '3x3';
+
+      // 行内编辑还开着就先落地，否则用户改完直接点保存会丢掉这次修改
+      if (camEditingIndex !== null) await commitCameraEdit();
 
       // 更新摄像头启用状态
       document.querySelectorAll('#camera-list input[type="checkbox"]').forEach(function(cb) {
