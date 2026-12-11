@@ -2,6 +2,10 @@
 flask>=2.3.0
 flask-cors>=4.0.0
 flask-sock>=0.7.0        # 内置终端的 WebSocket 支持（中屏控制台「终端」标签）
+
+# Windows 终端后端（ConPTY）。Linux/macOS 用标准库 pty，无需额外依赖。
+# 注意：ttyd 是 C 程序不是 Python 包，pip install ttyd 不会成功。
+pywinpty>=2.0.10; sys_platform == "win32"
 psutil>=5.9.0
 feedparser>=6.0.0
 requests>=2.31.0
