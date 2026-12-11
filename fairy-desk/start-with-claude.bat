@@ -40,6 +40,22 @@ if %ERRORLEVEL% NEQ 0 (
 :: 获取脚本目录
 cd /d "%~dp0"
 
+:: 从 config.json 读取实际端口，避免脚本提示的地址与配置不同步
+:: （曾经脚本写 8080、配置是 38080，导致照提示访问打不开）
+:: 这里用临时文件而非 for /f + 反引号：反引号内需转义重定向符，
+:: 且 python 单行代码中的括号会被 cmd 的括号配对逻辑误解析
+set "FAIRY_PORT="
+python -c "import json; c = json.load(open('config.json')); print(c.get('server', {}).get('port', ''))" > "%TEMP%\fairy_port.txt" 2>nul
+if exist "%TEMP%\fairy_port.txt" (
+    set /p FAIRY_PORT=<"%TEMP%\fairy_port.txt"
+    del "%TEMP%\fairy_port.txt" >nul 2>nul
+)
+echo %FAIRY_PORT%| findstr /r /c:"^[0-9][0-9]*$" >nul 2>nul
+if errorlevel 1 (
+    set "FAIRY_PORT=38080"
+    echo ⚠️  无法从 config.json 读取端口，按默认值 38080 显示
+)
+
 :: 启动 claude-code-web
 if not defined SKIP_CLAUDE (
     echo ▶ 启动 claude-code-web...
@@ -67,8 +83,8 @@ echo ═════════════════════════
 echo ✓ 服务已启动
 echo ═══════════════════════════════════════════
 echo.
-echo   FAIRY-DESK:       http://localhost:38080
-echo   三联屏预览:       http://localhost:38080/preview
+echo   FAIRY-DESK:       http://localhost:%FAIRY_PORT%
+echo   三联屏预览:       http://localhost:%FAIRY_PORT%/preview
 if not defined SKIP_CLAUDE (
     echo   Claude Code Web:  http://localhost:3000
 )

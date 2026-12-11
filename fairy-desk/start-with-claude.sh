@@ -48,6 +48,14 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# 从 config.json 读取实际端口，避免脚本提示的地址与配置不同步
+# （曾经脚本写 8080、配置是 38080，导致照提示访问打不开）
+FAIRY_PORT="$(python3 -c "import json; c = json.load(open('config.json')); print(c.get('server', {}).get('port', ''))" 2>/dev/null || true)"
+if ! [[ "$FAIRY_PORT" =~ ^[0-9]+$ ]]; then
+    FAIRY_PORT=38080
+    echo -e "${YELLOW}⚠️  无法从 config.json 读取端口，按默认值 ${FAIRY_PORT} 显示${NC}"
+fi
+
 # 启动 claude-code-web（后台）
 if [ -z "$SKIP_CLAUDE" ]; then
     echo -e "${GREEN}▶ 启动 claude-code-web...${NC}"
@@ -84,8 +92,8 @@ echo -e "${GREEN}═════════════════════
 echo -e "${GREEN}✓ 全部服务已启动${NC}"
 echo -e "${GREEN}═══════════════════════════════════════════${NC}"
 echo ""
-echo -e "  FAIRY-DESK:       ${CYAN}http://localhost:38080${NC}"
-echo -e "  三联屏预览:       ${CYAN}http://localhost:38080/preview${NC}"
+echo -e "  FAIRY-DESK:       ${CYAN}http://localhost:${FAIRY_PORT}${NC}"
+echo -e "  三联屏预览:       ${CYAN}http://localhost:${FAIRY_PORT}/preview${NC}"
 if [ -z "$SKIP_CLAUDE" ]; then
     echo -e "  Claude Code Web:  ${CYAN}http://localhost:3000${NC}"
 fi
