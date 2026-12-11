@@ -25,6 +25,7 @@ from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
 import terminal as terminal_module
+import cctv_check as cctv_module
 
 try:
     from flask_sock import Sock
@@ -1149,6 +1150,80 @@ def terminal_info():
             {"cwd": cfg.get("cwd", ""), "shell": cfg.get("shell", "")}
         )
     return jsonify(payload)
+
+
+# ============================================================
+# CCTV 源检测
+# ============================================================
+
+def _cctv_guard():
+    """
+    CCTV 接口会按调用方给的 URL 发起服务端请求。全局开启了 CORS(app)，
+    不校验来源的话，任意网站都能跨域拿本服务当探测器去扫内网。
+
+    注意这里不限制目标地址：局域网摄像机（192.168.x.x 的 MJPEG）正是
+    主要用途之一，禁掉私网就等于禁掉这个功能。把关放在来源上。
+    """
+    if not terminal_module.origin_allowed(request, {}):
+        return jsonify({"error": "请求来源不被信任"}), 403
+    if not terminal_module.remote_allowed(request, {}):
+        return jsonify({"error": "该接口仅允许本机访问"}), 403
+    return None
+
+
+@app.route('/api/cctv/check', methods=['POST'])
+def cctv_check():
+    """逐个实际请求 CCTV 源，返回真实可用状态"""
+    blocked = _cctv_guard()
+    if blocked:
+        return blocked
+
+    data = request.get_json(silent=True) or {}
+    urls = data.get('urls')
+    if isinstance(urls, str):
+        urls = [urls]
+    if not isinstance(urls, list) or not urls:
+        return jsonify({"error": "请提供要检测的 URL 列表"}), 400
+    if len(urls) > cctv_module.MAX_URLS:
+        return jsonify({"error": f"一次最多检测 {cctv_module.MAX_URLS} 个源"}), 400
+    if not all(isinstance(u, str) for u in urls):
+        return jsonify({"error": "URL 列表中存在非字符串项"}), 400
+
+    try:
+        results = cctv_module.check_urls(urls)
+    except Exception as e:
+        logger.error(f"CCTV 检测失败: {e}")
+        return jsonify({"error": f"检测失败：{e}"}), 500
+
+    dead = sum(1 for r in results if r.get('state') in ('dead', 'blocked'))
+    add_system_log("info", f"CCTV 源检测完成：{len(results)} 个，异常 {dead} 个")
+    return jsonify({"success": True, "results": results})
+
+
+@app.route('/api/cctv/resolve', methods=['POST'])
+def cctv_resolve():
+    """
+    把用户粘贴的 YouTube 链接转成可嵌入地址。
+
+    频道链接会转成 embed/live_stream?channel=<id>，这种地址跟随频道当前
+    正在直播的那一路，频道重开直播换了 videoId 也不会失效。
+    """
+    blocked = _cctv_guard()
+    if blocked:
+        return blocked
+
+    data = request.get_json(silent=True) or {}
+    url = data.get('url')
+    if not isinstance(url, str) or not url.strip():
+        return jsonify({"error": "请提供 URL"}), 400
+
+    try:
+        resolved, note = cctv_module.normalize(url)
+    except Exception as e:
+        logger.warning(f"CCTV 链接解析失败: {e}")
+        return jsonify({"success": True, "url": url.strip(), "note": None})
+
+    return jsonify({"success": True, "url": resolved, "note": note})
 
 
 # ============================================================
