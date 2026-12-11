@@ -1,6 +1,7 @@
 # FAIRY-DESK Dependencies
 flask>=2.3.0
 flask-cors>=4.0.0
+flask-sock>=0.7.0        # 内置终端的 WebSocket 支持（中屏控制台「终端」标签）
 psutil>=5.9.0
 feedparser>=6.0.0
 requests>=2.31.0

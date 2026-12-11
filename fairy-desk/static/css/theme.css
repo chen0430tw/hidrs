@@ -422,29 +422,6 @@ body {
 .terminal-line.warn { color: var(--status-warning); }
 .terminal-line.error { color: var(--status-danger); }
 
-.terminal-input {
-  display: flex;
-  align-items: center;
-  margin-top: 8px;
-  border-top: 1px solid var(--border-color);
-  padding-top: 8px;
-}
-
-.terminal-input .prompt {
-  color: var(--neon-green);
-  margin-right: 8px;
-}
-
-.terminal-input input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--text-terminal);
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-
 /* ============================================================
    新闻/告警列表
    ============================================================ */

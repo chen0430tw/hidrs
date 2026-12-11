@@ -78,6 +78,13 @@
     "refresh_interval": 5,
     "show_gpu": true
   },
+  "terminal": {
+    "enabled": true,
+    "shell": "",
+    "cwd": "",
+    "allow_remote": false,
+    "allowed_origins": []
+  },
   "right_screen": {
     "social": {
       "url": "https://x.com/home",

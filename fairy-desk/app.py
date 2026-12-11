@@ -10,8 +10,6 @@ FAIRY-DESK - 妖精桌面情报台
 import json
 import os
 import time
-import shutil
-import subprocess
 import logging
 import threading
 import atexit
@@ -25,6 +23,17 @@ import feedparser
 from flask import Flask, render_template, jsonify, request, Response, send_from_directory
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
+
+import terminal as terminal_module
+
+try:
+    from flask_sock import Sock
+    SOCK_AVAILABLE = True
+    SOCK_IMPORT_ERROR = ''
+except ImportError as _sock_err:  # pragma: no cover - 依赖缺失时才触发
+    Sock = None
+    SOCK_AVAILABLE = False
+    SOCK_IMPORT_ERROR = str(_sock_err)
 
 # ============================================================
 # 配置与初始化
@@ -115,6 +124,13 @@ def get_default_config():
         "hidrs": {"endpoint": "http://localhost:5000", "auto_detect": True, "check_interval": 30},
         "left_screen": {"default_tab": "cctv", "tabs": []},
         "center_screen": {"terminal_command": "claude", "refresh_interval": 5},
+        "terminal": {
+            "enabled": True,
+            "shell": "",
+            "cwd": "",
+            "allow_remote": False,
+            "allowed_origins": []
+        },
         "right_screen": {
             "social": {"url": "https://x.com/home"},
             "news": {"feeds": [], "refresh_interval": 60},
@@ -1091,6 +1107,51 @@ def clear_events():
 
 
 # ============================================================
+# 内置终端（真实 PTY，经 WebSocket 桥接到 xterm.js）
+# ============================================================
+
+# flask-sock 实例：缺少依赖时降级为 None，终端接口会如实报告原因
+sock = Sock(app) if SOCK_AVAILABLE else None
+
+if sock is not None:
+    terminal_module.register(
+        sock,
+        lambda: config,
+        on_event=lambda level, message: add_system_log(level, message)
+    )
+
+
+@app.route('/api/terminal/info')
+def terminal_info():
+    """
+    返回终端可用性与访问令牌。
+
+    全局开启了 CORS(app)，因此这里必须自行校验 Origin：否则用户访问的任意
+    网站都能跨域取走令牌，进而连上本机 shell。
+    """
+    cfg = (config or {}).get('terminal') or {}
+    if not terminal_module.origin_allowed(request, cfg):
+        return jsonify({"error": "请求来源不被信任"}), 403
+    if not terminal_module.remote_allowed(request, cfg):
+        return jsonify({"error": "终端仅允许本机访问"}), 403
+
+    if not SOCK_AVAILABLE:
+        return jsonify({
+            "available": False,
+            "reason": f"缺少 flask-sock 依赖（{SOCK_IMPORT_ERROR}），请执行 pip install -r requirements.txt"
+        })
+
+    available, reason = terminal_module.availability(config)
+    payload = {"available": available, "reason": reason}
+    if available:
+        payload["token"] = terminal_module.TERMINAL_TOKEN
+        payload["cwd"] = terminal_module.resolve_cwd(
+            {"cwd": cfg.get("cwd", ""), "shell": cfg.get("shell", "")}
+        )
+    return jsonify(payload)
+
+
+# ============================================================
 # 健康检查
 # ============================================================
 
@@ -1201,19 +1262,15 @@ if __name__ == '__main__':
     load_events()
     load_system_logs()
 
-    # 自动启动 ttyd（如果已安装）
-    ttyd_path = shutil.which('ttyd')
-    if ttyd_path:
-        try:
-            subprocess.Popen(
-                [ttyd_path, '-p', '7681', '-W', 'bash'],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
-            add_system_log("info", f"ttyd 已启动于端口 7681")
-        except Exception as e:
-            add_system_log("warning", f"ttyd 启动失败: {e}")
+    # 内置终端可用性（取代旧的 ttyd 外部依赖）
+    if not SOCK_AVAILABLE:
+        add_system_log("warning", "内置终端不可用：缺少 flask-sock，请执行 pip install -r requirements.txt")
     else:
-        add_system_log("info", "ttyd 未安装，终端使用模拟模式（安装: sudo apt install ttyd）")
+        _term_ok, _term_reason = terminal_module.availability(config)
+        if _term_ok:
+            add_system_log("info", "内置终端已就绪（真实 PTY，仅限本机访问）")
+        else:
+            add_system_log("warning", f"内置终端不可用：{_term_reason}")
 
     # 启动日志
     add_system_log("info", "FAIRY-DESK 启动中...")
