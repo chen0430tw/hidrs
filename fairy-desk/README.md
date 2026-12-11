@@ -204,8 +204,8 @@ cd ../fairy-desk && python app.py
 通过 `/ws/terminal` 桥接到浏览器端的 xterm.js。可以直接运行任意命令，
 包括 `vim`、`top`、`claude` 这类全屏 TUI 程序，窗口尺寸会自动同步。
 
-无需安装 ttyd 或任何外部程序，执行 `pip install -r requirements.txt`
-即可（Linux/macOS 装 `flask-sock`，Windows 另装 `pywinpty`）。
+无需安装 ttyd 或任何外部程序，只要 `pip install -r requirements.txt`
+装上 `flask-sock` 即可。
 
 ### 安全说明
 
@@ -235,22 +235,15 @@ cd ../fairy-desk && python app.py
 | 字段 | 说明 |
 |------|------|
 | `enabled` | 设为 `false` 可完全关闭终端功能 |
-| `shell` | 指定 shell，留空则自动选择：<br>Linux/macOS 依次尝试 `$SHELL`、`/bin/bash`、`/bin/sh`<br>Windows 依次尝试 `powershell.exe`、`pwsh.exe`、`cmd.exe` |
+| `shell` | 指定 shell，留空则依次尝试 `$SHELL`、`/bin/bash`、`/bin/sh` |
 | `cwd` | 终端起始目录，留空则为项目根目录 |
 | `allow_remote` | 允许非本机地址连接（**请确认网络环境可信**） |
 | `allowed_origins` | 额外信任的来源，例如反向代理的域名 |
 
 ### 平台支持
 
-| 平台 | 后端 | 额外依赖 |
-|------|------|----------|
-| Linux / macOS | 标准库 `pty` | 无 |
-| Windows | ConPTY（经 `pywinpty`） | `pywinpty`，已随 requirements.txt 自动安装 |
-
-Windows 的依赖带有 `sys_platform == "win32"` 标记，Linux/macOS 上不会被安装。
-
-> **不要执行 `pip install ttyd`。** ttyd 是 C 语言写的程序，不是 Python 包，
-> PyPI 上没有它，这条命令永远会失败。本项目的终端不再需要 ttyd。
+依赖 POSIX 的 `pty` 模块，支持 Linux 与 macOS。Windows 下终端标签会
+明确提示不可用，建议在 WSL 中运行 FAIRY-DESK。
 
 ## 🧿 Claude Code 集成
 
